@@ -40,40 +40,42 @@ jobs:
           path: dist/
 
   build-macos:
-    strategy:
-      matrix:
-        include:
-          - runner: macos-14
-            target: aarch64-apple-darwin
-            artifact: mirra-pc-macos-arm64
-          - runner: macos-13
-            target: x86_64-apple-darwin
-            artifact: mirra-pc-macos-x86_64
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust toolchain
+      - name: Install Rust toolchain (ARM64 + x86_64)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - uses: Swatinem/rust-cache@v2
 
       - name: Run unit tests
         run: cargo test
 
-      - name: Build macOS Release Binary
-        run: cargo build --release --target ${{ matrix.target }}
+      - name: Build macOS ARM64 Release
+        run: cargo build --release --target aarch64-apple-darwin
 
-      - name: Stage macOS artifact
+      - name: Build macOS Intel Release
+        run: cargo build --release --target x86_64-apple-darwin
+
+      - name: Stage macOS artifacts
         run: |
-          mkdir -p dist
-          cp target/${{ matrix.target }}/release/mirra-pc dist/mirra-pc
-          cp README.md dist/README.md
+          mkdir -p dist-arm64 dist-x64
+          cp target/aarch64-apple-darwin/release/mirra-pc dist-arm64/mirra-pc
+          cp README.md dist-arm64/README.md
+          cp target/x86_64-apple-darwin/release/mirra-pc dist-x64/mirra-pc
+          cp README.md dist-x64/README.md
 
-      - name: Upload macOS binary
+      - name: Upload macOS ARM64 binary
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: dist/
+          name: mirra-pc-macos-arm64
+          path: dist-arm64/
+
+      - name: Upload macOS Intel binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: mirra-pc-macos-x86_64
+          path: dist-x64/
