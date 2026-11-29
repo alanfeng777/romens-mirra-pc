@@ -1,0 +1,2 @@
+// Windows 可执行文件图标资源（由 build.rs 通过 embed-resource 编译链接）
+1 ICON "../icon/mirra-pc.ico"

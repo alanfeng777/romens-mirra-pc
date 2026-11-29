@@ -60,13 +60,24 @@ jobs:
       - name: Build macOS Intel Release
         run: cargo build --release --target x86_64-apple-darwin
 
-      - name: Stage macOS artifacts
+      - name: Stage macOS artifacts (.app bundle with icon)
         run: |
-          mkdir -p dist-arm64 dist-x64
-          cp target/aarch64-apple-darwin/release/mirra-pc dist-arm64/mirra-pc
-          cp README.md dist-arm64/README.md
-          cp target/x86_64-apple-darwin/release/mirra-pc dist-x64/mirra-pc
-          cp README.md dist-x64/README.md
+          VERSION=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')
+          bundle() {
+            local target=$1 out=$2
+            local app="$out/Mirra PC.app"
+            mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+            cp "target/$target/release/mirra-pc" "$app/Contents/MacOS/mirra-pc"
+            cp assets/icon/mirra-pc.icns "$app/Contents/Resources/mirra-pc.icns"
+            sed "s/__VERSION__/$VERSION/g" assets/macos/Info.plist > "$app/Contents/Info.plist"
+            # ad-hoc 签名，Apple Silicon 上未签名的可执行文件无法启动
+            codesign --force --deep --sign - "$app"
+            # 用 ditto 打包以保留可执行权限与扩展属性（upload-artifact 会丢失权限位）
+            (cd "$out" && ditto -c -k --keepParent "Mirra PC.app" "Mirra-PC.zip" && rm -rf "Mirra PC.app")
+            cp README.md "$out/README.md"
+          }
+          bundle aarch64-apple-darwin dist-arm64
+          bundle x86_64-apple-darwin dist-x64
 
       - name: Upload macOS ARM64 binary
         uses: actions/upload-artifact@v4

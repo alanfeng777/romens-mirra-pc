@@ -62,6 +62,26 @@ struct SharedState {
     video_packets: AtomicU64,
     audio_packets: AtomicU64,
     pending_resize_reoffer: AtomicBool,
+    /// 新画面 / 新光标 / 连接状态变化时唤醒 UI 重绘（取代固定高频轮询）
+    notify_ui: Box<dyn Fn() + Send + Sync>,
+}
+
+impl SharedState {
+    fn publish_frame(&self, frame: Arc<DecodedRgbaFrame>) {
+        let seq = self.frame_seq.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Ok(mut slot) = self.latest_frame.lock() {
+            *slot = Some((seq, frame));
+        }
+        (self.notify_ui)();
+    }
+
+    fn publish_cursor(&self, cursor: Arc<CursorPixmap>) {
+        let seq = self.cursor_seq.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Ok(mut slot) = self.latest_cursor.lock() {
+            *slot = Some((seq, cursor));
+        }
+        (self.notify_ui)();
+    }
 }
 
 /// 面向 UI 层的线程安全远程会话句柄
@@ -83,8 +103,15 @@ pub struct SessionHandle {
 }
 
 impl SessionHandle {
-    /// 建立完整连接并启动后台收发线程
-    pub fn connect(params: ConnectParams, clipboard_sync: bool) -> Result<Arc<Self>> {
+    /// 建立完整连接并启动后台收发线程。
+    ///
+    /// `notify_ui` 会在后台线程产出新画面、新光标或连接中断时被调用，
+    /// UI 层据此按需重绘（例如传入 `egui::Context::request_repaint`）。
+    pub fn connect(
+        params: ConnectParams,
+        clipboard_sync: bool,
+        notify_ui: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Arc<Self>> {
         // 1. 若请求高性能模式，必须先绑定 UDP 5900 (音频/RTCP) 和 UDP 5901 (视频/RTCP)
         let (audio_udp, video_udp) = if params.video_mode != VideoMode::StandardRfb {
             let a = bind_udp_port(params.port);
@@ -164,6 +191,7 @@ impl SessionHandle {
             video_packets: AtomicU64::new(0),
             audio_packets: AtomicU64::new(0),
             pending_resize_reoffer: AtomicBool::new(false),
+            notify_ui: Box::new(notify_ui),
         });
 
         let video_peer = Some(SocketAddr::new(peer_ip, effective_params.port.saturating_add(1)));
@@ -536,6 +564,7 @@ impl SessionHandle {
         if let Ok(mut st) = self.shared.stats.lock() {
             st.connected = false;
         }
+        (self.shared.notify_ui)();
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -727,17 +756,11 @@ impl SessionHandle {
                         ) {
                             let arc = Arc::new(pix);
                             cursor_cache.insert(cache_id, Arc::clone(&arc));
-                            let seq = self.shared.cursor_seq.fetch_add(1, Ordering::Relaxed) + 1;
-                            if let Ok(mut c) = self.shared.latest_cursor.lock() {
-                                *c = Some((seq, arc));
-                            }
+                            self.shared.publish_cursor(arc);
                         }
                         p += clen;
                     } else if let Some(cached) = cursor_cache.get(&cache_id) {
-                        let seq = self.shared.cursor_seq.fetch_add(1, Ordering::Relaxed) + 1;
-                        if let Ok(mut c) = self.shared.latest_cursor.lock() {
-                            *c = Some((seq, Arc::clone(cached)));
-                        }
+                        self.shared.publish_cursor(Arc::clone(cached));
                     }
                 }
                 ENC_DISPLAY_LAYOUT => {
@@ -823,15 +846,11 @@ impl SessionHandle {
         }
 
         if pixels_dirty && self.actual_mode == VideoMode::StandardRfb {
-            let seq = self.shared.frame_seq.fetch_add(1, Ordering::Relaxed) + 1;
-            let frame = Arc::new(DecodedRgbaFrame {
+            self.shared.publish_frame(Arc::new(DecodedRgbaFrame {
                 width: *fb_w as u32,
                 height: *fb_h as u32,
                 rgba: fb_rgba.clone(),
-            });
-            if let Ok(mut slot) = self.shared.latest_frame.lock() {
-                *slot = Some((seq, frame));
-            }
+            }));
             *fbu_fps_counter += 1;
             let elapsed = fbu_fps_tick.elapsed().as_secs_f32();
             if elapsed >= 1.0 {
@@ -995,6 +1014,7 @@ fn run_udp_video_loop(
             if let Ok(mut st) = shared.stats.lock() {
                 st.error = Some(format!("视频解码器初始化失败: {e}"));
             }
+            (shared.notify_ui)();
             return;
         }
     };
@@ -1104,10 +1124,7 @@ fn run_udp_video_loop(
                     })
                 };
 
-                let seq = shared.frame_seq.fetch_add(1, Ordering::Relaxed) + 1;
-                if let Ok(mut slot) = shared.latest_frame.lock() {
-                    *slot = Some((seq, final_frame));
-                }
+                shared.publish_frame(final_frame);
 
                 fps_frames += 1;
                 let elapsed = fps_tick.elapsed().as_secs_f32();

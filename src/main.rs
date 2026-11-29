@@ -4,7 +4,8 @@
 )]
 
 use eframe::egui;
-use mirra_pc::ui::app::MirraApp;
+use mirra_pc::ui::app::{APP_TITLE, MirraApp};
+use mirra_pc::ui::theme;
 use tracing_subscriber::EnvFilter;
 
 fn main() -> eframe::Result<()> {
@@ -14,17 +15,25 @@ fn main() -> eframe::Result<()> {
         )
         .init();
 
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title(APP_TITLE)
+        .with_app_id("mirra-pc")
+        .with_inner_size([1120.0, 720.0])
+        .with_min_inner_size([760.0, 520.0]);
+    // 窗口 / 任务栏 / Dock 图标
+    match eframe::icon_data::from_png_bytes(theme::LOGO_PNG) {
+        Ok(icon) => viewport = viewport.with_icon(icon),
+        Err(e) => tracing::warn!("加载应用图标失败: {e}"),
+    }
+
     let native_options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Mirra PC — macOS Native Screen Sharing")
-            .with_inner_size([1120.0, 720.0])
-            .with_min_inner_size([720.0, 480.0]),
+        viewport,
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
 
     eframe::run_native(
-        "Mirra PC",
+        APP_TITLE,
         native_options,
         Box::new(|cc| Ok(Box::new(MirraApp::new(cc)))),
     )

@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/icon/mirra-pc-256.png" width="128" alt="Mirra PC"></p>
+
 # Mirra PC (`mirra-pc`)
 
 面向 **Windows 与 macOS** 的原生 macOS「屏幕共享」高性能远程桌面客户端（Rust + `winit` + `wgpu` + `egui`）。
@@ -40,9 +42,11 @@ cargo build --release
 ### GitHub Actions 双平台自动打包
 
 推送到 GitHub 后，[.github/workflows/build-release.yml](.github/workflows/build-release.yml) 会自动同时构建并导出：
-- `mirra-pc-windows-x86_64`（`mirra-pc.exe`）
-- `mirra-pc-macos-arm64`（Apple Silicon）
-- `mirra-pc-macos-x86_64`（Intel Mac）
+- `mirra-pc-windows-x86_64`（`mirra-pc.exe`，已内嵌应用图标）
+- `mirra-pc-macos-arm64`（Apple Silicon，`Mirra-PC.zip` 内为带图标、ad-hoc 签名的 `Mirra PC.app`）
+- `mirra-pc-macos-x86_64`（Intel Mac，同上）
+
+> 未经 Apple 公证的 `.app` 首次打开时，请在 Finder 中右键 › 打开，或执行 `xattr -dr com.apple.quarantine "Mirra PC.app"`。
 
 ---
 
@@ -65,9 +69,27 @@ cargo build --release
 
 ---
 
+## 应用图标
+
+图标源文件为 [`assets/icon/mirra-pc.svg`](assets/icon/mirra-pc.svg)（方案 B「流光屏框」：纯白圆角底板 + Mirra 流光渐变屏框 + 悬浮底座），由它导出：
+
+| 文件 | 用途 |
+|---|---|
+| `assets/icon/mirra-pc-256.png` | 运行时窗口 / 任务栏 / Dock 图标、界面内 Logo（`include_bytes!` 内嵌） |
+| `assets/icon/mirra-pc-1024.png` | 高清展示稿 |
+| `assets/icon/mirra-pc.ico` | Windows exe 图标（16–256 多尺寸，`build.rs` + `embed-resource` 链接） |
+| `assets/icon/mirra-pc.icns` | macOS `.app` 包图标（`iconutil` 生成） |
+
+修改 SVG 后需重新导出以上位图。
+
 ## 目录结构
 
 ```text
+build.rs                    # Windows 下把 assets/windows/mirra-pc.rc（图标）编译进 exe
+assets/
+├── icon/                   # 应用图标源文件（SVG）与导出的 PNG / ICO / ICNS
+├── windows/mirra-pc.rc     # Windows 图标资源脚本
+└── macos/Info.plist        # macOS .app 包模板（CI 打包时替换版本号）
 src/
 ├── main.rs                 # 入口与 eframe/wgpu 跨平台窗口启动
 ├── config.rs               # 已保存的 Mac 配置、编解码/HiDPI/键位偏好持久化
@@ -88,5 +110,6 @@ src/
 ├── input/
 │   └── keymap.rs           # egui -> X11 Keysym 与 Windows/macOS 修饰键映射
 └── ui/
-    └── app.rs              # 主界面、连接管理、GPU 远端视口、浮动 HUD 与快捷键菜单
+    ├── app.rs              # 主界面、连接管理、GPU 远端视口、浮动 HUD 与快捷键菜单
+    └── theme.rs            # Mirra 流光配色、暗色主题样式、内嵌 Logo 与通用按钮 / 卡片组件
 ```
